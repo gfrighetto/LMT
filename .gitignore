@@ -1,0 +1,10 @@
+# Large example recordings (exceed GitHub's 100 MB file limit)
+VideosExample/*.avi
+VideosExample/*.mat
+
+# macOS
+.DS_Store
+
+# MATLAB
+*.asv
+*.m~

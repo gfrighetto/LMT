@@ -1,5 +1,5 @@
 
-function [AngleComputed] = MFTfunction(fname, MaxEyesDist, MinEyesDist, threshold, ImagesPlot)
+function [AngleComputed] = MFTfunction(fname, MaxEyesDist, MinEyesDist, Threshold, EyeReliability, Adjustement, ImagesPlot)
 
 %clear, clc
 %% FLY HEAD DETECTION
@@ -40,26 +40,32 @@ end
 % distEyes = sqrt((xEyes(1)-xEyes(2))^2+(yEyes(1)-yEyes(2))^2);
 % distEyes
 
-if isempty(MaxEyesDist) || isempty(MinEyesDist) || isempty(threshold) || isempty(ImagesPlot)
-MaxEyesDist = 85; % max distance between the centroid and the head % 85 for Martha's rig % 110 for Sara's rig
-MinEyesDist = 70; % min distance between the centroid and the head % 70 for Martha's rig % 130 for Sara's rig
-threshold = 0.5;   % threshold for the binarization of the images   % 0.5 for Martha's rig % 0.3 for Sara's rig
-ImagesPlot = 0;
+if isempty(MaxEyesDist) || isempty(MinEyesDist) || isempty(Threshold) || isempty(ImagesPlot) || isempty(EyeReliability) || isempty(Adjustement)
+MaxEyesDist = 85;   % max distance between the centroid and the head % 85 for Martha's rig % 110 for Sara's rig
+MinEyesDist = 70;   % min distance between the centroid and the head % 70 for Martha's rig % 130 for Sara's rig
+Threshold = 0.5;    % threshold for the binarization of the images   % 0.5 for Martha's rig % 0.3 for Sara's rig
+EyeReliability = 0; % specify how reliable is they eyes detection in your videos (1 = reliable; 0 = note very reliable)
+Adjustement = 0;    % contrast adjustment in cases where the features are not detected from the first frame
+ImagesPlot = 0;     % to show the video tracking
 end
 
 %% Loop for angles detection in each frame:
 
 %figure;
 NrFrames = length(Video(1,1,1,:));
-[w,h] = size(Video(:,:,1,1));
+[w,h] = size(Video(:,:,1,1)); % h = X; w = Y
 tic
 Track={};
 for i = 1:NrFrames
     
 I = Video(:,:,1,i); % extract a frame from the video
-I = imadjust(I);    % adjust contrast of the image
 
 %% Detection of 5 strongest feature points:
+
+% If no features were detected try to adjust the contrast
+if Adjustement==1
+  I = imadjust(I);   % adjust contrast of the image
+end
 
 scenePoints = detectSURFFeatures(I);
 
@@ -109,19 +115,44 @@ Track(i).Hcenter = Hcenter;
 
 %% Get Body orientation from SURFFeatures()  and regionprops() detection:
 
-% Compute the centroid from regionprops() or detect it manually:
+% Compute the centroid from regionprops():
 %BW = imbinarize(I,'adaptive', 'ForegroundPolarity','bright','Sensitivity', threshold);
 %BW = imbinarize(I,'global');
-BW = imbinarize(I, threshold);
+I = imadjust(I); % adjust contrast of the image before threshold it
+I = imgaussfilt(I,10);
+%imshow(I);
+BW = imbinarize(I, Threshold);
 %imshow(BW);
+
+% Generate spirals to find the fly for blob detection in case of need:
+k=5; % radius
+theta=linspace(0,50*pi,1000); % number of spirals
+r=k*theta;
+x=r.*cos(theta) + h/2; 
+y=r.*sin(theta) + w/2;
+%imshow(BW); hold on; plot(x,y, 'LineWidth',2,'Color', 'w'); axis equal
+
+% Find the blob (h = X; w = Y) at the center of the Field of View
 BW_select = bwselect(BW,h/2,w/2,8);
-% bwselect() in point x=200, y=200 might be excactly on pixel=0, therefore
-% move the point to 210,210:
-if sum(BW_select(:))==0
-   BW_select = bwselect(BW,h/2+5,w/2+5,8);
-end
-if sum(BW_select(:))==0
-   BW_select = bwselect(BW,h/2+10,w/2+10,8);
+% bwselect() in point x=h/2, y=w/2 might be excactly on a pixel=0, therefore:
+% if sum(BW_select(:))==0
+%    BW_select = bwselect(BW,h/2+5,w/2+5,8);
+% end
+% if sum(BW_select(:))==0
+%    BW_select = bwselect(BW,h/2+10,w/2+10,8);
+% end
+% if sum(BW_select(:))==0
+%    BW_select = bwselect(BW,h/2-50,w/2-60,8);
+% end
+% if sum(BW_select(:))==0
+%    BW_select = bwselect(BW,h/2+50,w/2-60,8);
+% end
+% if sum(BW_select(:))==0
+%    BW_select = bwselect(BW,h/2-50,w/2+10,8);
+% end
+n=1;
+while sum(BW_select(:))==0
+        n = n + 1; BW_select = bwselect(BW,x(n),y(n),8);
 end
 %imshow(BW_select);
 
@@ -160,52 +191,67 @@ end
 
 Track(i).SURFAng = SURFAng;
 
+%      BlobAng       |90             SurfAng        |90
+%                Q3  |   Q2                     Q3  |  Q2
+%           180______|______0              180______|______0
+%          -180      |                              |      360
+%                Q4  |   Q1                     Q4  |  Q1
+%                    |-90                        270|
+
 % Adjust the blob.Orientation angle based on the head direction:
 if BlobAng<0 && BlobAng>=-90
     if (SURFAng>260 || SURFAng<10) && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         BlobAng = 360+BlobAng;
     elseif SURFAng>80 && SURFAng<190 && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
-        BlobAng = 180+BlobAng;
-    else
-        try 
-         BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle)
-        catch BlobAng=BlobAngPrevComputation(BlobAng, SURFAng)
+        if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
+            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
         end
-     end
+    else
+        try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+    end
+
 elseif BlobAng>=0 && BlobAng<=90
     if (SURFAng>350 || SURFAng<100) && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         %BlobAng = BlobAng;
     elseif SURFAng>170 && SURFAng<280 && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
-        BlobAng = 180+BlobAng;
-    else
-       try 
-         BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle)
-        catch BlobAng=BlobAngPrevComputation(BlobAng, SURFAng)
+       if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
+            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
         end
+    else
+       try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
     end
+
 elseif BlobAng>90 && BlobAng<=180
     if SURFAng>80 && SURFAng<190 && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         %BlobAng = BlobAng;
     elseif (SURFAng>260 || SURFAng<10) && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
-        BlobAng = 180+BlobAng;
-    else
-      try 
-         BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle)
-        catch BlobAng=BlobAngPrevComputation(BlobAng, SURFAng)
+        if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
+            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
         end
+    else
+        try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
     end
+
 elseif BlobAng<-90 && BlobAng>=-180
     if SURFAng>170 && SURFAng<280 && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         BlobAng = 360+BlobAng;
     elseif (SURFAng>350 || SURFAng<100) && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
-        BlobAng = 180+BlobAng;
-    else
-        try 
-         BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle)
-        catch BlobAng=BlobAngPrevComputation(BlobAng, SURFAng)
+        if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
+            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
         end
+    else
+        try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
+        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
     end
 end
+
 
 % Assign the body angle:
 % If the two eyes are detected correctly, use SURFAng, otherwise use BlobAng:
@@ -221,21 +267,30 @@ Track(i).centroid = centroid;
 Track(i).Bangle = Bangle;
 %Track(i).dist = dC;
 
-if i == 3 % after 5 frames check where is Bangle compared to the Hcenter
+% Check the first i frames and correct the Bangle if, on average, there is a discrepancy
+% between Bangle and SURFAng (signle points are detected mainly on the upper part of the body closer to the head) of roughly 180 deg
+if i == 10 % after 3 frames check where is Bangle compared to the Hcenter
   if abs(median(vertcat(Track(1:i).SURFAng)) - median(vertcat(Track(1:i).Bangle))) > 150 && ...
           abs(median(vertcat(Track(1:i).SURFAng)) - median(vertcat(Track(1:i).Bangle))) < 210
       if Track(i).Bangle<360 && Track(i).Bangle>=270
-          Track(i).Bangle = Track(i).Bangle-180;
+          for n = 1:i
+          Track(n).Bangle = Track(n).Bangle-180;
+          end
       elseif Track(i).Bangle>=0 && Track(i).Bangle<90
-          Track(i).Bangle = Track(i).Bangle+180;
+          for n = 1:i
+          Track(n).Bangle = Track(n).Bangle+180;
+          end
       elseif Track(i).Bangle>=90 && Track(i).Bangle<180
-          Track(i).Bangle = Track(i).Bangle+180;
+          for n = 1:i
+          Track(n).Bangle = Track(n).Bangle+180;
+          end
       elseif Track(i).Bangle>=180 && Track(i).Bangle<270
-          Track(i).Bangle = Track(i).Bangle-180;
+          for n = 1:i
+          Track(n).Bangle = Track(n).Bangle-180;
+          end
       end
   end
 end
-      
 
 %% Get Head orientation from SURFFeatures() detection
 
@@ -255,7 +310,7 @@ elseif Bangle <= 180 && Bangle > 90  % Q3
      Hangle = abs(rad2deg(atan(Yb/Xa))) - (Bangle-90);
 elseif Bangle <= 270 && Bangle > 180 % Q4
      Hangle = (180-rad2deg(atan(Yb/Xa))) - (Bangle-90);
-end
+end 
 
 % Q1 Hangle --> abs(rad2deg(atan(Yb/Xa))) - (Bangle-270)
 % Q2 Hangle --> rad2deg(atan(Yb/Xa)) - Bangle
@@ -320,10 +375,14 @@ end
 toc
 
 figure;
-data1=vertcat(Track.Bangle);
-data2=vertcat(Track.Hangle);
+data1=vertcat(Track.Bangle); % Track(:).Bangle
+data2=vertcat(Track.Hangle); % Track(:).Hangle
 %max(data)
+% Change reference (i.e., 0) to Up instead of Left (for Sara W.)
+% data1(data1<0)=data1(data1<0)+360;
+% data2=vertcat(Track.Hangle);
 AngleComputed = [data1';data2'];
+%assignin('base','AngleComputed',AngleComputed)
 %AngleComputed = 360-AngleComputed;
 plot(data1, 'b');
 hold on
