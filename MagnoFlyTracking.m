@@ -22,6 +22,7 @@ end
 
 flist = cellstr(FileName); % list of files selected
 No_files = length(flist);  % number of files selected
+FailedFiles = strings(0);  % videos that could not be tracked
 
 
 for n = 1:No_files % number of files/recordings selected
@@ -69,11 +70,16 @@ for n = 1:No_files % number of files/recordings selected
      MaxEyesDist = distEyes+(distEyes*9/100);
      MinEyesDist = distEyes-(distEyes*15/100);
 
+     % Clear the previous result so a failed video can never be saved with
+     % the angles of the video before it:
+     clear AngleComputed
      try
      AngleComputed = MFTfunction(fname, MaxEyesDist, MinEyesDist, Threshold, EyeReliability, Adjustement, ImagesPlot);
      catch ME
-         % nothing to do, move to the next
-         fprintf('Error in orientation computation: %s\n', ME.message);
+         % skip this video without saving anything, and move to the next
+         fprintf(2, '%s : ERROR in orientation computation, nothing saved (%s)\n', fname, ME.message);
+         FailedFiles(end+1) = fname; %#ok<SAGROW>
+         continue
      end
      %fly(n) = str2double(regexpi(fname,'(?<=(fly)\D*)(\-?\d*)','once','Match'));
      %rep(n) = str2double(regexpi(fname,'(?<=(rep)\D*)(\-?\d*)','once','Match'));
@@ -83,7 +89,13 @@ for n = 1:No_files % number of files/recordings selected
      %AngleComputed = evalin('base','AngleComputed');
      save(AngPathName,'AngleComputed')
      disp(strjoin([fname ' : FLY ORIENTATION SAVED']))
-     
+
+end
+
+% Summary of videos that could not be tracked:
+if ~isempty(FailedFiles)
+    fprintf(2, '\n%d of %d videos were NOT tracked (no output saved):\n', numel(FailedFiles), No_files);
+    fprintf(2, '  %s\n', FailedFiles);
 end
 
 % Find how many unique flies

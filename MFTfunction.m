@@ -150,11 +150,25 @@ BW_select = bwselect(BW,h/2,w/2,8);
 % if sum(BW_select(:))==0
 %    BW_select = bwselect(BW,h/2-50,w/2+10,8);
 % end
-n=1;
-while sum(BW_select(:))==0
+% Search outward along the spiral, using only the points inside the frame:
+inFrame = x >= 1 & x <= h & y >= 1 & y <= w;
+x = x(inFrame); y = y(inFrame);
+n = 1;
+while sum(BW_select(:))==0 && n < numel(x)
         n = n + 1; BW_select = bwselect(BW,x(n),y(n),8);
 end
 %imshow(BW_select);
+
+% If no blob was found anywhere along the spiral (e.g. empty or fully dark
+% frame), mark this frame as NaN and move on instead of crashing:
+if sum(BW_select(:))==0
+    warning('MFTfunction:noBlob', 'Frame %d: no fly blob found, angles set to NaN.', i);
+    Track(i).SURFAng  = NaN;
+    Track(i).centroid = [NaN NaN];
+    Track(i).Bangle   = NaN;
+    Track(i).Hangle   = NaN;
+    continue
+end
 
 blob = regionprops(BW_select,'Centroid',...
     'MajorAxisLength','MinorAxisLength', 'Orientation');
