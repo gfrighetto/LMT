@@ -83,7 +83,7 @@ For **live** tracking you also need:
 2. In the file dialog, select **one or more** videos from the same folder (`.avi`, or `.mat` files that contain a `vidData` array of size `H × W × 1 × N`).
 3. The first frame of the **first** video opens. **Click the centre of the left eye and then the right eye** (two clicks).
 4. The inter-eye distance you clicked sets the eye-detection limits, and those limits are reused **for every video in the batch**. This assumes the same rig, magnification and fly size across the batch.
-5. Each video is tracked in turn (the tracking is drawn while it runs if `ImagesPlot = 1`). Results are saved to a sibling folder:
+5. Each video is tracked in turn (the tracking is drawn while it runs if `ImagesPlot = 1`). If a video cannot be tracked (for example a corrupt file), it is skipped with an error message, nothing is saved for it, and all skipped videos are listed at the end. Results are saved to a sibling folder:
    ```
    <your_video_folder>_Angles/Angle_<video_name>.mat
    ```
@@ -112,8 +112,10 @@ For **live** tracking you also need:
 
 | Row | Quantity | Range | Notes |
 |---|---|---|---|
-| 1 | **Body heading** | 0–360° | Reported on every frame |
-| 2 | **Head angle relative to the body** | signed degrees (+ = CCW, − = CW) | `NaN` on frames where the two eyes were not reliably detected |
+| 1 | **Body heading** | 0–360° | `NaN` only on frames where no fly is found (e.g. empty or dark frames) |
+| 2 | **Head angle relative to the body** | −90° to 90° (+ = CCW, − = CW) | `NaN` on frames where the two eyes were not reliably detected |
+
+There is always one column per video frame, so the output lines up with the video even when some frames could not be tracked.
 
 Example (`VideosExample_Angles/`): a 1,016-frame recording gives a `2 × 1016` matrix, e.g. heading ≈ 189°, head angle ≈ −2°.
 
@@ -186,19 +188,23 @@ The tolerance is wider on the low side because yaw and pitch of the head shorten
 1. Contrast-stretch the frame (`imadjust`). In the offline version it is also smoothed with `imgaussfilt(I, 10)` to remove legs and wing texture, giving a cleaner body silhouette.
 2. Binarise it with a global threshold (`Threshold = 0.5` by default).
 3. Keep **only the connected component under the image centre** (`bwselect`, 8-connectivity), since the tethered fly sits in the middle of the ROI.
-   - If the centre pixel happens to fall on background, the offline version moves outward along an **Archimedean spiral** (r = 5θ, up to 25 turns) until it reaches the fly blob.
+   - If the centre pixel happens to fall on background, the offline version moves outward along an **Archimedean spiral** (r = 5θ, up to 25 turns) until it reaches the fly blob. If no blob is found anywhere in the frame, that frame's angles are set to `NaN` (with a warning) and tracking continues.
 4. `regionprops` returns the **centroid** and the **orientation** of the best-fitting ellipse.
 
 ### 3. Heading from the centroid → head vector
 
-The vector from the body centroid to the head centre gives a direction-aware heading. Because `atan` only returns −90° to 90°, the sign of Δx and Δy is used to place the angle in the correct quadrant (a manual `atan2`), giving a full **0–360°** heading (`SURFAng`).
+The vector from the body centroid to the head centre gives a direction-aware heading over the full circle (`SURFAng`):
+
+```matlab
+SURFAng = mod(atan2d(-(Hy - Cy), Hx - Cx), 360);   % minus sign: image y axis points down
+```
 
 ### 4. Resolving the 180° ellipse ambiguity
 
 The ellipse orientation is only defined up to ±180°, so the script picks the correct end:
 
 - **Eyes valid:** flip the ellipse axis so it points into the same half-plane as the centroid → head vector.
-- **Eyes invalid:** `BlobAngPrevComputation.m` compares both candidate directions (θ and θ + 180°) with the **heading in the previous frame** and keeps the closer one. This relies on the fly's heading changing little between consecutive frames at 100 fps.
+- **Eyes invalid:** `BlobAngPrevComputation.m` compares both candidate directions (θ and θ + 180°) with the **heading in the previous frame** and keeps the one at the smaller circular distance. This relies on the fly's heading changing little between consecutive frames at 100 fps. When there is no previous heading (the first frame, or right after a frame without the fly), the SURF heading is used as the reference instead.
 - **`EyeReliability` flag (offline):** with `1`, a valid eye pair is always trusted to flip the axis. With `0`, the script uses the previous-frame rule even when the eyes look valid. Use `0` for videos where SURF often locks onto non-eye features.
 
 ### 5. Fusing the two estimates
@@ -218,7 +224,14 @@ The previous-frame rule needs a correct starting point. After the first frames (
 
 ### 7. Head angle
 
-When the eye pair is valid, the head angle is the orientation of the **eye-to-eye axis** relative to the line **perpendicular to the body axis**. It is computed separately for each body-heading quadrant so the result is a signed rotation (+ CCW / − CW) of the head relative to the thorax. Frames without a valid eye pair get `NaN`, so the head-angle trace only contains confident measurements.
+When the eye pair is valid, the head angle is the orientation of the **eye-to-eye axis** relative to the line **perpendicular to the body axis**, i.e. the signed rotation (+ CCW / − CW) of the head relative to the thorax:
+
+```matlab
+EyeAxisAng = atan2d(-(Ey1 - Ey2), Ex1 - Ex2);
+Hangle     = mod(EyeAxisAng - (Bangle + 90) + 90, 180) - 90;   % wrapped to [-90, 90)
+```
+
+The eye axis has no front or back (swapping the two eyes gives the same line), which is why the result is wrapped modulo 180°. This makes the head angle independent of which eye SURF reports first and continuous at every body heading. Frames without a valid eye pair get `NaN`, so the head-angle trace only contains confident measurements.
 
 ---
 

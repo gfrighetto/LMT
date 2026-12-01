@@ -179,28 +179,10 @@ BlobAng = blob.Orientation;
 
 % Comupute the body angle based on the head detected with SURFFeatures():
 if ~isempty(Hcenter)
-Xa = Hcenter(1)-centroid(1);
-Yb = Hcenter(2)-centroid(2);
 dC = (sqrt((Hcenter(1)-centroid(1))^2+(Hcenter(2)-centroid(2))^2));
-SURFAng = rad2deg(atan(Yb/Xa));
-
-% Correct orientation based on what quadrant is the head relative to the
-% centroid (note: image axes increase from the top-left corner to the
-% bottom-right one):
-Xdiff = Hcenter(1)-centroid(1);
-Ydiff = Hcenter(2)-centroid(2);
-
-% Starting from bottom-right (1) to bottom-left (4) CCW, transform SURFAng
-% to 0:360 deg:
-if     Xdiff>=0 && Ydiff>=0
-        SURFAng = 360-SURFAng;
-elseif Xdiff>=0 && Ydiff<0
-        SURFAng = abs(SURFAng);
-elseif Xdiff<0 && Ydiff<=0
-        SURFAng = 180-SURFAng;
-elseif Xdiff<=0 && Ydiff>0
-        SURFAng = abs(SURFAng)+180;            
-end
+% Heading of the centroid -> head vector, 0-360 deg CCW from the image +x
+% axis (the image y axis points down, hence the minus sign):
+SURFAng = mod(atan2d(-(Hcenter(2)-centroid(2)), Hcenter(1)-centroid(1)), 360);
 end
 
 Track(i).SURFAng = SURFAng;
@@ -212,18 +194,24 @@ Track(i).SURFAng = SURFAng;
 %                Q4  |   Q1                     Q4  |  Q1
 %                    |-90                        270|
 
+% Reference heading for the continuity rule: the previous frame's heading
+% if available, otherwise the head direction from SURF:
+if i > 1 && isfield(Track, 'Bangle') && ~isempty(Track(i-1).Bangle) && ~isnan(Track(i-1).Bangle)
+    RefAng = Track(i-1).Bangle;
+else
+    RefAng = SURFAng;
+end
+
 % Adjust the blob.Orientation angle based on the head direction:
 if BlobAng<0 && BlobAng>=-90
     if (SURFAng>260 || SURFAng<10) && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         BlobAng = 360+BlobAng;
     elseif SURFAng>80 && SURFAng<190 && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
-            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+            BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
         end
     else
-        try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+        BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
     end
 
 elseif BlobAng>=0 && BlobAng<=90
@@ -231,12 +219,10 @@ elseif BlobAng>=0 && BlobAng<=90
         %BlobAng = BlobAng;
     elseif SURFAng>170 && SURFAng<280 && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
        if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
-            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+            BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
         end
     else
-       try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+       BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
     end
 
 elseif BlobAng>90 && BlobAng<=180
@@ -244,12 +230,10 @@ elseif BlobAng>90 && BlobAng<=180
         %BlobAng = BlobAng;
     elseif (SURFAng>260 || SURFAng<10) && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
-            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+            BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
         end
     else
-        try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+        BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
     end
 
 elseif BlobAng<-90 && BlobAng>=-180
@@ -257,12 +241,10 @@ elseif BlobAng<-90 && BlobAng>=-180
         BlobAng = 360+BlobAng;
     elseif (SURFAng>350 || SURFAng<100) && EyesPos==1 && Edist <= MaxEyesDist && Edist >= MinEyesDist
         if EyeReliability == 1; BlobAng = 180+BlobAng; elseif EyeReliability == 0
-            try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-            catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+            BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
         end
     else
-        try BlobAng=BlobAngPrevComputation(BlobAng, Track(i-1).Bangle);
-        catch; BlobAng=BlobAngPrevComputation(BlobAng, SURFAng); end
+        BlobAng = BlobAngPrevComputation(BlobAng, RefAng);
     end
 end
 
@@ -284,25 +266,13 @@ Track(i).Bangle = Bangle;
 % Check the first i frames and correct the Bangle if, on average, there is a discrepancy
 % between Bangle and SURFAng (signle points are detected mainly on the upper part of the body closer to the head) of roughly 180 deg
 if i == 10 % after 3 frames check where is Bangle compared to the Hcenter
-  if abs(median(vertcat(Track(1:i).SURFAng)) - median(vertcat(Track(1:i).Bangle))) > 150 && ...
-          abs(median(vertcat(Track(1:i).SURFAng)) - median(vertcat(Track(1:i).Bangle))) < 210
-      if Track(i).Bangle<360 && Track(i).Bangle>=270
-          for n = 1:i
-          Track(n).Bangle = Track(n).Bangle-180;
-          end
-      elseif Track(i).Bangle>=0 && Track(i).Bangle<90
-          for n = 1:i
-          Track(n).Bangle = Track(n).Bangle+180;
-          end
-      elseif Track(i).Bangle>=90 && Track(i).Bangle<180
-          for n = 1:i
-          Track(n).Bangle = Track(n).Bangle+180;
-          end
-      elseif Track(i).Bangle>=180 && Track(i).Bangle<270
-          for n = 1:i
-          Track(n).Bangle = Track(n).Bangle-180;
-          end
+  MedDiff = abs(median(vertcat(Track(1:i).SURFAng), 'omitnan') - median(vertcat(Track(1:i).Bangle), 'omitnan'));
+  if MedDiff > 150 && MedDiff < 210
+      % The track started pointing backwards: flip every heading so far
+      for n = 1:i
+          Track(n).Bangle = mod(Track(n).Bangle + 180, 360);
       end
+      Bangle = Track(i).Bangle;
   end
 end
 
@@ -315,21 +285,11 @@ Xa = PointSelect.Location(1,1)-PointSelect.Location(2,1);
 Yb = PointSelect.Location(1,2)-PointSelect.Location(2,2);
 %dC = (sqrt((Hcenter(1)-centroid(1))^2+(Hcenter(2)-centroid(2))^2));
 
-% Compute the head angle relative to the body (+ CCW - CW):
-if   Bangle > 270 && Bangle <= 360   % Q1
-     Hangle = abs(rad2deg(atan(Yb/Xa))) - (Bangle-270);
-elseif Bangle <= 90 && Bangle >= 0   % Q2
-     Hangle = (90-rad2deg(atan(Yb/Xa))) - Bangle;
-elseif Bangle <= 180 && Bangle > 90  % Q3
-     Hangle = abs(rad2deg(atan(Yb/Xa))) - (Bangle-90);
-elseif Bangle <= 270 && Bangle > 180 % Q4
-     Hangle = (180-rad2deg(atan(Yb/Xa))) - (Bangle-90);
-end 
-
-% Q1 Hangle --> abs(rad2deg(atan(Yb/Xa))) - (Bangle-270)
-% Q2 Hangle --> rad2deg(atan(Yb/Xa)) - Bangle
-% Q3 Hangle --> abs(rad2deg(atan(Yb/Xa))) - (Bangle-90)
-% Q4 Hangle --> (180-rad2deg(atan(Yb/Xa))) - (Bangle-90)
+% Compute the head angle relative to the body (+ CCW - CW): the angle
+% between the eye-to-eye axis and the axis perpendicular to the body.
+% The eye axis has no front/back, so the result is wrapped to [-90, 90):
+EyeAxisAng = atan2d(-Yb, Xa);
+Hangle = mod(EyeAxisAng - (Bangle + 90) + 90, 180) - 90;
 
 % Add to Track() the head angle relative to the body:
 Track(i).Hangle = Hangle;
